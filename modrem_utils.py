@@ -121,7 +121,7 @@ class Modrem_Exp(object):
         total_loc_items = self.params["num_loc_items"] * self.params["num_loc_repeats"]
         # Pull the data
         X = self.memories.loc_memories[:, self.get_clf_layer_inds()].reshape(total_loc_items, -1)
-        y = self.label_encoder.transform(self.memories.loc_labels)
+        y = self.label_encoder.transform(self.memories.loc_cat_labels)
         accuracies = np.zeros(cv.get_n_splits())
         for i, (train_idx, test_idx) in enumerate(cv.split()):
             clf = OneVsRestClassifier(LogisticRegression(penalty="l2", solver="liblinear", C=1))
@@ -280,7 +280,8 @@ class Modrem_Exp(object):
                                                                     params=params)
         # Now generate the memories
         loc_memories = []
-        labels = []
+        cat_labels = []
+        item_labels = []
         for n in range(params["num_loc_repeats"]):
             for name, code in representations["combined"].items():
                 if "temporal" in params["memory_layers"]:
@@ -288,9 +289,12 @@ class Modrem_Exp(object):
                                                                               size=(1,
                                                                                     params["vec_len"]))
                 loc_memories.append(code)
-                labels.append(name.rsplit("_", 1)[0])
+                cat_labels.append(name.rsplit("_", 1)[0])
+                item_labels.append(name)
         # save to memories object
-        self.memories.save_loc_memories(np.asarray(loc_memories), np.asarray(labels))
+        self.memories.save_loc_memories(loc_memories=np.asarray(loc_memories),
+                                        cat_labels=np.asarray(cat_labels),
+                                        item_labels=np.asarray(item_labels))
         return loc_memories
 
     def initialize_state(self, init_state):
@@ -530,7 +534,8 @@ class Memories(object):
 
     def __init__(self):
         self.loc_memories = None
-        self.loc_labels = None
+        self.loc_cat_labels = None
+        self.loc_item_labels = None
         self.task_memories = None
 
     def __repr__(self):
@@ -558,10 +563,14 @@ class Memories(object):
     def reset_task_memories(self):
         self.task_memories = np.array([])
 
-    def save_loc_memories(self, loc_memories, labels):
+    def save_loc_memories(self,
+                          loc_memories,
+                          cat_labels,
+                          item_labels):
         self.loc_memories = loc_memories
         # Also generate the labels for the loc memories
-        self.loc_labels = labels
+        self.loc_cat_labels = cat_labels
+        self.loc_item_labels = item_labels
         return None
 
     def save_task_memory(self, memory):

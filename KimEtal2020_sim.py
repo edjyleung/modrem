@@ -14,6 +14,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.model_selection import PredefinedSplit
 from sklearn.metrics import roc_auc_score
+import statsmodels.api as sm
 
 from modrem_utils import Modrem_Exp, layers_dict
 
@@ -510,6 +511,191 @@ def graph_operDiff_itemRSA(exp_list,
     plt.title("Trajectory for removal of an item [item]")
     plt.show()
     return None
+
+def get_category_mask_glm(X,
+                          cat_labels,
+                          top_n,
+                          ):
+
+    """
+    Fit one binomial GLM per condition against all other conditions.
+    :param X : array-like, shape (n_trials, n_features)
+        Feature values for each trial.
+    :param labels : array-like, shape (n_trials,)
+        Condition label for each trial.
+    :return:
+    models : dict
+        Fitted GLM for each condition.
+    weights : pd.DataFrame
+        Feature coefficients for each condition.
+    probabilities : np.ndarray
+        One-vs-rest probabilities with shape
+        (n_trials, n_conditions).
+    classes : np.ndarray
+        Condition labels corresponding to probability columns.
+    """
+
+    X = np.asarray(X, dtype=float)
+    labels = np.asarray(cat_labels)
+    n_trials, n_layers, n_features = X.shape
+    classes = np.unique(labels)
+    # define how many features to take within each layer
+    n_masked = top_n if type(top_n) is int else int(n_features * top_n)
+    # initiate data structures
+    models = {}
+    category_mask_dict = {}
+    # loop through each class to find masks
+    for class_idx, cls in enumerate(classes):
+        # declare empty class array
+        cls_arr = np.empty((n_layers, n_masked), dtype=int)
+        # Binary target: current condition versus everything else.
+        binary_target = (labels == cls).astype(int)
+
+        for layer, l_ind in layers_dict.items():
+            # Add the intercept column.
+            design = pd.DataFrame(
+                X[:, l_ind],
+            )
+            design = sm.add_constant(design, has_constant="add")
+
+            model = sm.GLM(
+                binary_target,
+                design,
+                family=sm.families.Binomial(),
+            )
+            # fit the model
+            result = model.fit()
+            # and save the results
+            models[(cls, layer)] = result
+
+            ########## Still need to work
+            # run the t-contrast to get p-values
+            parameter_names = list(result.model.exog_names)
+            n_parameters = len(parameter_names)
+            parameter_pvals = []
+            for parameter_idx, parameter_name in enumerate(parameter_names):
+                # Exclude intercept
+                if parameter_name == "const":
+                    continue
+                # set the contrast for each feature (represents a "cluster" in fmri)
+                contrast = np.zeros(n_parameters)
+                contrast[parameter_idx] = 1
+                # Run the t-test on this feature
+                test = result.t_test(contrast,
+                                     use_t=True)
+                parameter_pvals.append(test.pvalue)
+            # compute the n-smallest p-values
+            cls_arr[l_ind] = np.argpartition(parameter_pvals, n_masked - 1)[:n_masked]
+        category_mask_dict[cls] = cls_arr
+    return {"masks": category_mask_dict, "models": models}
+
+
+
+
+#
+# def coefficient_contrast_tests(
+#     result,
+#     include_intercept=False,
+#     use_t=True,
+#     alpha=0.05,
+# ):
+#     """
+#     Test each GLM coefficient against zero using a separate contrast.
+#     :param result: statsmodels GLMResults
+#         Fitted GLM result.
+#     :return: pd.DataFrame
+#         One row per coefficient containing the estimate, standard error,
+#         test statistic, p-value, and confidence interval.
+#     """
+#     parameter_names = list(result.model.exog_names)
+#     n_parameters = len(parameter_names)
+#     rows = []
+#     for parameter_idx, parameter_name in enumerate(parameter_names):
+#         if (not include_intercept
+#             and str(parameter_name).lower() in {"const", "intercept"}):
+#             continue
+#         # Unit contrast: select only the current coefficient.
+#         contrast = np.zeros(n_parameters)
+#         contrast[parameter_idx] = 1
+#
+#         test = result.t_test(
+#             contrast,
+#             use_t=use_t,
+#         )
+#
+#         confidence_interval = np.asarray(
+#             test.conf_int(alpha=alpha)
+#         ).reshape(-1, 2)[0]
+#
+#         rows.append(
+#             {
+#                 "coefficient": parameter_name,
+#                 "estimate": np.asarray(test.effect).item(),
+#                 "standard_error": np.asarray(test.sd).item(),
+#                 "statistic": np.asarray(test.tvalue).item(),
+#                 "p_value": np.asarray(test.pvalue).item(),
+#                 "ci_lower": confidence_interval[0],
+#                 "ci_upper": confidence_interval[1],
+#             }
+#         )
+#     return contrasts
+
+
+def get_item_weighting_glm(X,
+                           item_labels,
+                           alpha=0.05,
+                           include_intercept=False,
+                           use_t=True,
+                           ):
+    """
+    Perform item weighting within category masked features
+    :param X: 
+    :param labels: 
+    :param alpha: 
+    :param include_intercept: 
+    :param use_t: 
+    :return: 
+    """
+    pass
+    # ###
+    #     #
+    #     for parameter_idx, parameter_name in enumerate(parameter_names):
+    #         if (not include_intercept and str(parameter_name).lower() in {"const", "intercept"}):
+    #             continue
+    #
+    #         # Unit contrast: select only the current coefficient.
+    #         contrast = np.zeros(n_parameters)
+    #         contrast[parameter_idx] = 1
+    #
+    #         rows.append(
+    #             {
+    #                 "coefficient": parameter_name,
+    #                 "estimate": np.asarray(test.effect).item(),
+    #                 "standard_error": np.asarray(test.sd).item(),
+    #                 "statistic": np.asarray(test.tvalue).item(),
+    #                 "p_value": np.asarray(test.pvalue).item(),
+    #                 "ci_lower": confidence_interval[0],
+    #                 "ci_upper": confidence_interval[1],
+    #             }
+    #         )
+    #         weight_rows.append(
+    #             {
+    #                 "class": cls,
+    #                 "feature": feature,
+    #                 "weight": result.params[feature],
+    #                 "standard_error": result.bse[feature],
+    #                 "p_value": result.pvalues[feature],
+    #             }
+    #         )
+    #
+    # weights = pd.DataFrame(weight_rows)
+    #
+    # weights["significant"] = weights["p_value"] < alpha
+    #
+    # return models, weights, probabilities, classes
+
+
+
 
 def calculate_proactive_interference(sub,
                                      exp,

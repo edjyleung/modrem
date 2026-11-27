@@ -15,15 +15,15 @@ mem_params = {  # Experiment design
     "iti": 2,
     "trial_reset": False,
     # Model design
-    "vec_len": 10,
+    "vec_len": 50,
     "representation_layers": ["visual", "verbal"],
     "memory_layers": ["visual", "verbal", "temporal"],# ],
     "clf_layers": ["visual"],
     "ic_ratio": 1,  # item vs category ratio
     "em_ratio": 0.6,  # external vs memory ratio
-    "em_temporal_ratio": 2,
+    "em_temporal_ratio": 1,
     "beta": 0.75,
-    "beta_temporal": 0.075,
+    "beta_temporal": 0.1,
     "tau_style": "exp",
     "tau": 8,
     "post_tau_style": "linear",  # ["exp", "power", "linear"]
@@ -84,13 +84,11 @@ mem_params = {  # Experiment design
     "unique_items": True,
 }
 # %% ### Run a single participant
-em_ratios = [0.5, 1, 2, 4, 8]
-betas = [0.05, 0.1]
-combs = [(b, e) for e in em_ratios for b in betas]
-for b, r in combs:
-    mem_params["beta_temporal"] = b
-    mem_params["em_temporal_ratio"] = r
-    title = f"EqEchoWeight NoTempEcho em_temp_ratio:{mem_params["em_temporal_ratio"]} beta_temp:{mem_params["beta_temporal"]}"
+vals = [0.5, 1, 2, 4]
+# combs = [(b, e) for e in em_ratios for b in betas]
+for _ in range(3):
+    mem_params["ic_ratio"] = 0.5
+    title = f"icratio{0.5} em_temp_ratio:{mem_params["em_temporal_ratio"]} beta_temp:{mem_params["beta_temporal"]}"
     exp = ke.simulate_participant(params=mem_params,
                                   diagnostic=False)
 
@@ -324,7 +322,7 @@ Exp.plot_trial_context_rsa(plot_previous=True,
 exp = ke.simulate_participant(params=mem_params,
                               diagnostic=False)
 
-exp.plot_all_context_rsa(plot_previous=True,)
+# exp.plot_all_context_rsa(plot_previous=True,)
 
 # %% ### Run a single experiment
 diagnostic = False
@@ -367,7 +365,7 @@ ke.graph_operDiff_catDecode(exp_list=exp_list,
                             oversampling=20,
                             tr=0.6,
                             shift_delay=4.6,
-                            ylim=(-0.6, 0.15)
+                            ylim=(-0.7, 0.15)
                             )
 # Graph 4b[ii]: Trajectory for removal of an item from WM (Item)
 ke.graph_operDiff_itemRSA(exp_list=exp_list,
@@ -378,7 +376,7 @@ ke.graph_operDiff_itemRSA(exp_list=exp_list,
                           oversampling=20,
                           tr=0.6,
                           shift_delay=4.6,
-                          ylim=(-0.33, 0.04)
+                          ylim=(-0.53, 0.1)
                           )
 # Graph 5b: WM Operation impact on encoding fidelity
 ke.graph_proactive_interference(exp_list=exp_list,
