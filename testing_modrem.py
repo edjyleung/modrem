@@ -2,6 +2,10 @@ import numpy as np
 from modrem_utils import Modrem_Exp
 import matplotlib.pyplot as plt
 import KimEtal2020_sim as ke
+import warnings
+
+warnings.filterwarnings("ignore")
+
 
 # %%
 mem_params = {  # Experiment design
@@ -376,7 +380,9 @@ ke.graph_operDiff_itemRSA(exp_list=exp_list,
                           oversampling=20,
                           tr=0.6,
                           shift_delay=4.6,
-                          ylim=(-0.53, 0.1)
+                          ylim=(-0.53, 0.1),
+                          method="maskweight",
+                          top_n=0.15,
                           )
 # Graph 5b: WM Operation impact on encoding fidelity
 ke.graph_proactive_interference(exp_list=exp_list,
@@ -386,7 +392,9 @@ ke.graph_proactive_interference(exp_list=exp_list,
                                 layers="visual",
                                 exclude_rep_sameCat=True,
                                 timepoints="all",
-                                n_jobs=-1,
+                                n_jobs=10,
+                                method="maskweight",
+                                top_n=0.15,
                                 )
 # # Memory test
 # beh_results = ke.summarize_memory_test(exp_list=exp_list,

@@ -32,6 +32,7 @@ colors = {"maintain": "forestgreen",
           "fruit": "green"
           }
 
+
 def build_stims_Kim2020neuro(params):
     # initiate all unique conditions
     conditions = [(cat, rep_cat, oper) for cat, rep_cat in permutations(params["categories"], 2)
@@ -52,7 +53,8 @@ def build_stims_Kim2020neuro(params):
     # assert that there are enough items
     if params["unique_items"]:
         cat_reps = (len(params["operations"]) + int("replace" in params["operations"]))
-        assert params["num_loc_items"] / params["num_main_trials"] >= len(params["operations"]) / cat_reps, "there are not enough items for unique_items=True"
+        assert params["num_loc_items"] / params["num_main_trials"] >= len(
+            params["operations"]) / cat_reps, "there are not enough items for unique_items=True"
         num_cat_repeats = 1
     else:
         num_cat_repeats = num_main_trials // params["num_loc_items"] * 2
@@ -162,6 +164,7 @@ def summarize_cat_decoding(exp,
         plt.show()
     return {"results": results_arr, "operations": oper_list}
 
+
 def simulate_participant(params,
                          diagnostic=False,
                          **kwargs):
@@ -238,6 +241,7 @@ def _summarize_cat_timecourse(exp,
                                       summary_value="evidence",
                                       graph=False)
     return res_dict
+
 
 def timecourse_cat_decoding(exp_list,
                             params,
@@ -336,9 +340,9 @@ def graph_operDiff_catDecode(exp_list,
         op: results_arr[..., op_ind] - results_arr[..., inds_dict["maintain"]]
         for op, op_ind in inds_dict.items() if op not in ["maintain", "replace_new"]
     }
-        # "replace": results_arr[..., rep_ind] - results_arr[..., main_ind],
-        #          "suppress": results_arr[..., supp_ind] - results_arr[..., main_ind],
-        #          }
+    # "replace": results_arr[..., rep_ind] - results_arr[..., main_ind],
+    #          "suppress": results_arr[..., supp_ind] - results_arr[..., main_ind],
+    #          }
     # Rename 'replace_old' to 'replace'
     if "replace_old" in diff_dict.keys():
         diff_dict["replace"] = diff_dict.pop("replace_old")
@@ -366,38 +370,239 @@ def graph_operDiff_catDecode(exp_list,
     return None
 
 
+
+class MaskWeight(object):
+    """
+    An object that computes the category and item masks
+    and saves them
+    """
+
+    def __init__(self,
+                 exp,
+                 top_n,
+                 ):
+        self.top_n = top_n
+        self.category_masks_dict = self.get_category_mask_glm(exp=exp,
+                                                              top_n=top_n)
+        self.item_weights_dict = self.get_item_weighting_glm(exp=exp,
+                                                             cat_mask_dict=self.category_masks_dict)
+
+    @staticmethod
+    def get_category_mask_glm(exp,
+                              top_n,
+                              ):
+        """
+        Fit one binomial GLM per category against all other categories.
+        :param exp: ModremExp object. Must be initialized with a
+        :param top_n:
+        :return: category_masks_dict: (dict)
+            keys:
+                cat_masks: (dict)
+                    masks for each category in dimensions (n_layers, n_features)
+                models: (dict)
+                    models for all fits
+        """
+        X = np.asarray(exp.memories.loc_memories, dtype=float)
+        labels = np.asarray(exp.memories.loc_cat_labels)
+        n_trials, n_layers, n_features = X.shape
+        classes = exp.params["categories"]
+        # define how many features to take within each layer
+        n_masked = top_n if type(top_n) is int else int(n_features * top_n)
+        # initiate data structures
+        models = {}
+        category_mask_dict = {}
+        # loop through each class to find masks
+        for class_idx, cls in enumerate(classes):
+            # declare empty class array
+            cls_arr = np.empty((n_layers, n_masked), dtype=int)
+            # Binary target: current condition versus everything else.
+            binary_target = (labels == cls).astype(int)
+
+            for layer, l_ind in layers_dict.items():
+                # Add the intercept column.
+                design = pd.DataFrame(
+                    X[:, l_ind],
+                )
+                design = sm.add_constant(design, has_constant="add")
+
+                model = sm.GLM(
+                    binary_target,
+                    design,
+                    family=sm.families.Binomial(),
+                )
+                # fit the model
+                result = model.fit()
+                # and save the results
+                models[(cls, layer)] = result
+
+                ########## Still need to work
+                # run the t-contrast to get p-values
+                parameter_names = list(result.model.exog_names)
+                n_parameters = len(parameter_names)
+                parameter_pvals = []
+                for parameter_idx, parameter_name in enumerate(parameter_names):
+                    # Exclude intercept
+                    if parameter_name == "const":
+                        continue
+                    # set the contrast for each feature (represents a "cluster" in fmri)
+                    contrast = np.zeros(n_parameters)
+                    contrast[parameter_idx] = 1
+                    # Run the t-test on this feature
+                    test = result.t_test(contrast,
+                                         use_t=True)
+                    parameter_pvals.append(test.pvalue)
+                # compute the n-smallest p-values
+                cls_arr[l_ind] = np.argpartition(parameter_pvals, n_masked - 1)[:n_masked]
+            category_mask_dict[cls] = cls_arr
+        return {"cat_masks": category_mask_dict, "models": models}
+
+    @staticmethod
+    def get_item_weighting_glm(exp,
+                               cat_mask_dict,
+                               ):
+        """
+        Perform item weighting within category masked features
+        :param X: loc memories in the shape of (n_trials, n_layers, n_features)
+        :param item_labels:
+        :return:
+        """
+        # extract the relevant data
+        X = np.asarray(exp.memories.loc_memories, dtype=float)
+        cls_labels = np.asarray(exp.memories.loc_cat_labels)
+        item_labels = np.asarray(exp.memories.loc_item_labels)
+        classes = exp.params["categories"]
+        # initiate data structure
+        item_weight_dict = {}
+        models = {}
+        # loop through each class to get item weighting
+        for class_idx, cls in enumerate(classes):
+            # subselect only trials that match that class
+            X_cls = X[cls_labels == cls]
+            X_cls = np.take_along_axis(arr=X_cls,
+                                       indices=cat_mask_dict["cat_masks"][cls][None, :, :],
+                                       axis=2)
+            n_trials, n_layers, n_features = X_cls.shape
+            # Do the same for the item labels
+            item_labels_cls = item_labels[cls_labels == cls]
+            # Loop through each item
+            for item in np.unique(item_labels_cls):
+                # declare empty array
+                item_weights_arr = np.zeros((n_layers, n_features), dtype=float)
+                # Binary target: current condition versus everything else.
+                binary_target = (item_labels_cls == item).astype(int)
+
+                for layer, l_ind in layers_dict.items():
+                    # Add the intercept column.
+                    design = pd.DataFrame(X_cls[:, l_ind], )
+                    design = sm.add_constant(design, has_constant="add")
+
+                    model = sm.GLM(binary_target,
+                                   design,
+                                   family=sm.families.Binomial(),
+                                   )
+                    # fit the model
+                    result = model.fit()
+                    # and save the results
+                    models[(item, layer)] = result
+
+                    # compute the n-smallest p-values
+                    item_weights_arr[l_ind] = result.params[result.params.index != "const"].to_numpy()
+                item_weight_dict[item] = item_weights_arr
+        return {"item_weights": item_weight_dict, "models": models}
+
+    def query_cat_mask(self, category):
+        return self.category_masks_dict["cat_masks"][category]
+
+    def query_item_weight(self, item):
+        return self.item_weights_dict["item_weights"][item]
+
+    def apply_maskweight(self,
+                    item_name,
+                    representation_arr,
+                    ):
+        """
+        apply the category mask and item weighting
+        :param item_name: the name of the item representation in question
+        :param representation_arr:
+        :return:
+        """
+        ## reformat representation_arr
+        representation_arr = representation_arr[None, :, :] if representation_arr.ndim == 2 else representation_arr
+        ## use item name to pull the necessary masks
+        cat_name = item_name.split("_")[0]
+        cat_mask = self.query_cat_mask(category=cat_name)
+        item_weight = self.query_item_weight(item=item_name)
+        # apply the mask to the representation
+        masked_representation = np.take_along_axis(arr=representation_arr,
+                                                   indices=cat_mask[None, :, :],
+                                                   axis=-1)
+        # then apply weights
+        weighted_representation = masked_representation * item_weight
+        return weighted_representation
+
+
 def calculate_item_RSA(exp,
                        params,
                        summarize,
                        similarity_coefficient="pearson",
-                       representation_level="item",
                        fisher=True,
                        layers=None,
+                       method="maskweight",
+                       reference_rep="true",
+                       top_n=0.15,
                        **kwargs):
     """
-    Calculate item RSA for each trial based on the veridical
+    Calculate item RSA for each trial based on the veridical/maskweight method
     :param representation_level: allows control for which representation (combined, item) to compare with
     :param exp:
     :param similarity_coefficient:
     :param fisher: (bool) whether to return the bound similarity or unbound scores
+    :param method: ["veridical", "maskweight"]
     :param layers: which layers to compute similarity
     :param kwargs:
     :return: returns the similarity score array in dimensions (n_trials, n_timepoints)
     """
-    ## start with getting the veridical items for each trial
-    # Obtain the encoded item for each trial
-    item_reps_list = []
-    for _, r in exp.stim_df.iterrows():
-        item_reps_list.append(
-            exp.representations.representations[representation_level][(f"{r.category}_{r.stim}")]
-        )
-    item_reps_arr = np.array(item_reps_list)
-    ## Then grab the representations for each trial
+    ## Start by grabbing the memory representations for each trial
     # Obtain trials data
     if params["hrf"]:
         trials_data_arr = exp.conv_HRF_trialsdata(**kwargs)
     else:
         trials_data_arr = np.asarray(exp.trials_data)
+    ## then get the representations for the items on each trial
+    if method == "maskweight":
+        mask_weight_ob = MaskWeight(exp=exp, top_n=top_n)
+        trials_data_list = []
+    # Obtain the encoded item for each trial
+    item_reps_list = []
+    for r_num, r in exp.stim_df.iterrows():
+        # item name is for
+        item_name = f"{r.category}_{r.stim}"
+        #
+        if reference_rep == "true":
+            item_rep = exp.representations.representations["combined"][item_name]
+        elif reference_rep == "category":
+            same_cat_item_name = f"{r.category}_{np.random.choice(exp.stim_df.stim.unique())}"
+            item_rep = exp.representations.representations["combined"][same_cat_item_name]
+        elif reference_rep == "":
+            diff_cat = np.random.choice([i for i in exp.stim_df.category.unique() if i != r.category])
+            diff_cat_item_name = f"{r.category}_{np.random.choice(exp.stim_df.stim.unique())}"
+            item_rep = exp.representations.representations["combined"][diff_cat_item_name]
+        if method == "veridical":
+            item_reps_list.append(item_rep)
+        elif method == "maskweight":
+            item_reps_list.append(
+                mask_weight_ob.apply_maskweight(item_name=item_name,
+                                                representation_arr=item_rep)
+            )
+            # also apply maskweight onto the trial data itself
+            trials_data_list.append(
+                mask_weight_ob.apply_maskweight(item_name=item_name,
+                                                representation_arr=trials_data_arr[r_num])
+            )
+        else:
+            raise ValueError("method must be veridical or maskweight")
+    item_reps_arr = np.array(item_reps_list).squeeze()
+    trials_data_arr = np.array(trials_data_list) if method == "maskweight" else trials_data_arr
 
     # Convert layers to list if it is a str
     if type(layers) is str:
@@ -439,8 +644,6 @@ def calculate_item_RSA(exp,
         return results_dict
     else:
         return corr
-
-
 
 
 def graph_operDiff_itemRSA(exp_list,
@@ -512,190 +715,33 @@ def graph_operDiff_itemRSA(exp_list,
     plt.show()
     return None
 
-def get_category_mask_glm(X,
-                          cat_labels,
-                          top_n,
-                          ):
 
+def calculate_encoding_fidelity(exp,
+                                params,
+                                **kwargs):
     """
-    Fit one binomial GLM per condition against all other conditions.
-    :param X : array-like, shape (n_trials, n_features)
-        Feature values for each trial.
-    :param labels : array-like, shape (n_trials,)
-        Condition label for each trial.
+    calculate the encoding fidelity for each trial
+    :param exp:
+    :param params:
     :return:
-    models : dict
-        Fitted GLM for each condition.
-    weights : pd.DataFrame
-        Feature coefficients for each condition.
-    probabilities : np.ndarray
-        One-vs-rest probabilities with shape
-        (n_trials, n_conditions).
-    classes : np.ndarray
-        Condition labels corresponding to probability columns.
     """
-
-    X = np.asarray(X, dtype=float)
-    labels = np.asarray(cat_labels)
-    n_trials, n_layers, n_features = X.shape
-    classes = np.unique(labels)
-    # define how many features to take within each layer
-    n_masked = top_n if type(top_n) is int else int(n_features * top_n)
-    # initiate data structures
-    models = {}
-    category_mask_dict = {}
-    # loop through each class to find masks
-    for class_idx, cls in enumerate(classes):
-        # declare empty class array
-        cls_arr = np.empty((n_layers, n_masked), dtype=int)
-        # Binary target: current condition versus everything else.
-        binary_target = (labels == cls).astype(int)
-
-        for layer, l_ind in layers_dict.items():
-            # Add the intercept column.
-            design = pd.DataFrame(
-                X[:, l_ind],
-            )
-            design = sm.add_constant(design, has_constant="add")
-
-            model = sm.GLM(
-                binary_target,
-                design,
-                family=sm.families.Binomial(),
-            )
-            # fit the model
-            result = model.fit()
-            # and save the results
-            models[(cls, layer)] = result
-
-            ########## Still need to work
-            # run the t-contrast to get p-values
-            parameter_names = list(result.model.exog_names)
-            n_parameters = len(parameter_names)
-            parameter_pvals = []
-            for parameter_idx, parameter_name in enumerate(parameter_names):
-                # Exclude intercept
-                if parameter_name == "const":
-                    continue
-                # set the contrast for each feature (represents a "cluster" in fmri)
-                contrast = np.zeros(n_parameters)
-                contrast[parameter_idx] = 1
-                # Run the t-test on this feature
-                test = result.t_test(contrast,
-                                     use_t=True)
-                parameter_pvals.append(test.pvalue)
-            # compute the n-smallest p-values
-            cls_arr[l_ind] = np.argpartition(parameter_pvals, n_masked - 1)[:n_masked]
-        category_mask_dict[cls] = cls_arr
-    return {"masks": category_mask_dict, "models": models}
+    # get the item rsa
+    corr = calculate_item_RSA(exp,
+                       params,
+                       summarize=False,
+                       similarity_coefficient="pearson",
+                       representation_level="item",
+                       fisher=True,
+                       layers=None,
+                       method="maskweight",
+                       top_n=0.15,
+                       **kwargs)
+    # get related rsa
 
 
-
-
-#
-# def coefficient_contrast_tests(
-#     result,
-#     include_intercept=False,
-#     use_t=True,
-#     alpha=0.05,
-# ):
-#     """
-#     Test each GLM coefficient against zero using a separate contrast.
-#     :param result: statsmodels GLMResults
-#         Fitted GLM result.
-#     :return: pd.DataFrame
-#         One row per coefficient containing the estimate, standard error,
-#         test statistic, p-value, and confidence interval.
-#     """
-#     parameter_names = list(result.model.exog_names)
-#     n_parameters = len(parameter_names)
-#     rows = []
-#     for parameter_idx, parameter_name in enumerate(parameter_names):
-#         if (not include_intercept
-#             and str(parameter_name).lower() in {"const", "intercept"}):
-#             continue
-#         # Unit contrast: select only the current coefficient.
-#         contrast = np.zeros(n_parameters)
-#         contrast[parameter_idx] = 1
-#
-#         test = result.t_test(
-#             contrast,
-#             use_t=use_t,
-#         )
-#
-#         confidence_interval = np.asarray(
-#             test.conf_int(alpha=alpha)
-#         ).reshape(-1, 2)[0]
-#
-#         rows.append(
-#             {
-#                 "coefficient": parameter_name,
-#                 "estimate": np.asarray(test.effect).item(),
-#                 "standard_error": np.asarray(test.sd).item(),
-#                 "statistic": np.asarray(test.tvalue).item(),
-#                 "p_value": np.asarray(test.pvalue).item(),
-#                 "ci_lower": confidence_interval[0],
-#                 "ci_upper": confidence_interval[1],
-#             }
-#         )
-#     return contrasts
-
-
-def get_item_weighting_glm(X,
-                           item_labels,
-                           alpha=0.05,
-                           include_intercept=False,
-                           use_t=True,
-                           ):
-    """
-    Perform item weighting within category masked features
-    :param X: 
-    :param labels: 
-    :param alpha: 
-    :param include_intercept: 
-    :param use_t: 
-    :return: 
-    """
+def graph_encoding_fidelity(exp_list,
+                            ):
     pass
-    # ###
-    #     #
-    #     for parameter_idx, parameter_name in enumerate(parameter_names):
-    #         if (not include_intercept and str(parameter_name).lower() in {"const", "intercept"}):
-    #             continue
-    #
-    #         # Unit contrast: select only the current coefficient.
-    #         contrast = np.zeros(n_parameters)
-    #         contrast[parameter_idx] = 1
-    #
-    #         rows.append(
-    #             {
-    #                 "coefficient": parameter_name,
-    #                 "estimate": np.asarray(test.effect).item(),
-    #                 "standard_error": np.asarray(test.sd).item(),
-    #                 "statistic": np.asarray(test.tvalue).item(),
-    #                 "p_value": np.asarray(test.pvalue).item(),
-    #                 "ci_lower": confidence_interval[0],
-    #                 "ci_upper": confidence_interval[1],
-    #             }
-    #         )
-    #         weight_rows.append(
-    #             {
-    #                 "class": cls,
-    #                 "feature": feature,
-    #                 "weight": result.params[feature],
-    #                 "standard_error": result.bse[feature],
-    #                 "p_value": result.pvalues[feature],
-    #             }
-    #         )
-    #
-    # weights = pd.DataFrame(weight_rows)
-    #
-    # weights["significant"] = weights["p_value"] < alpha
-    #
-    # return models, weights, probabilities, classes
-
-
-
 
 def calculate_proactive_interference(sub,
                                      exp,
@@ -762,6 +808,7 @@ def calculate_proactive_interference(sub,
         df = pd.concat([df, s_df, d_df], ignore_index=True)
 
     return df
+
 
 def graph_proactive_interference(exp_list,
                                  params,
@@ -906,7 +953,7 @@ def summarize_memory_test(exp_list,
                       y="support",
                       hue=hue,
                       palette=colors,
-                      errorbar="se",)
+                      errorbar="se", )
     plt.title(f"support layer:{support_layer}, mem_type:{mem_type}, tau:{tau}")
     plt.ylabel("Support")
     plt.xlabel("")
@@ -914,6 +961,3 @@ def summarize_memory_test(exp_list,
         plt.savefig(savefig)
     plt.show()
     return results_df
-
-
-
