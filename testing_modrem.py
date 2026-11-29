@@ -416,6 +416,8 @@ for i in range(3):
                                     timepoints="all",
                                     n_jobs=-1,
                                     plot_delta=True,
+                                    method = "maskweight",
+                                    top_n = 0.15,
                                     )
     #
     # for layer in ["visual", "all"]:

@@ -562,6 +562,7 @@ def calculate_item_RSA(exp,
     :param kwargs:
     :return: returns the similarity score array in dimensions (n_trials, n_timepoints)
     """
+    print(f"calculating item RSA with method={method} and top_n={top_n}")
     ## Start by grabbing the memory representations for each trial
     # Obtain trials data
     if params["hrf"]:
@@ -572,27 +573,32 @@ def calculate_item_RSA(exp,
     if method == "maskweight":
         mask_weight_ob = MaskWeight(exp=exp, top_n=top_n)
         trials_data_list = []
+        representation_level = "combined"
+    else:
+        representation_level = "item"
     # Obtain the encoded item for each trial
     item_reps_list = []
     for r_num, r in exp.stim_df.iterrows():
-        # item name is for
+        # construct the name of item encoded on that trial
         item_name = f"{r.category}_{r.stim}"
-        #
+        # then extract the representation
         if reference_rep == "true":
-            item_rep = exp.representations.representations["combined"][item_name]
+            rep_name = item_name
         elif reference_rep == "category":
-            same_cat_item_name = f"{r.category}_{np.random.choice(exp.stim_df.stim.unique())}"
-            item_rep = exp.representations.representations["combined"][same_cat_item_name]
-        elif reference_rep == "":
+            rep_name = f"{r.category}_{np.random.choice(exp.stim_df.stim.unique())}"
+        elif reference_rep == "different":
             diff_cat = np.random.choice([i for i in exp.stim_df.category.unique() if i != r.category])
-            diff_cat_item_name = f"{r.category}_{np.random.choice(exp.stim_df.stim.unique())}"
-            item_rep = exp.representations.representations["combined"][diff_cat_item_name]
+            rep_name = f"{diff_cat}_{np.random.choice(exp.stim_df.stim.unique())}"
+        # depending on the method
         if method == "veridical":
-            item_reps_list.append(item_rep)
+            # in veridical, just pull the veridical representation from the object
+            item_reps_list.append(exp.representations.representations[representation_level][rep_name])
         elif method == "maskweight":
+            # in maskweight, take the average of loc representations
+            rep_arr = exp.memories.loc_memories[exp.memories.loc_item_labels == rep_name].mean(axis=0, keepdims=True)
             item_reps_list.append(
                 mask_weight_ob.apply_maskweight(item_name=item_name,
-                                                representation_arr=item_rep)
+                                                representation_arr=rep_arr)
             )
             # also apply maskweight onto the trial data itself
             trials_data_list.append(
@@ -718,6 +724,7 @@ def graph_operDiff_itemRSA(exp_list,
 
 def calculate_encoding_fidelity(exp,
                                 params,
+                                similarity_coefficient="pearson",
                                 **kwargs):
     """
     calculate the encoding fidelity for each trial
@@ -725,23 +732,46 @@ def calculate_encoding_fidelity(exp,
     :param params:
     :return:
     """
-    # get the item rsa
-    corr = calculate_item_RSA(exp,
-                       params,
-                       summarize=False,
-                       similarity_coefficient="pearson",
-                       representation_level="item",
-                       fisher=True,
-                       layers=None,
-                       method="maskweight",
-                       top_n=0.15,
-                       **kwargs)
-    # get related rsa
+    results_dict = {}
+    for ref_rep in ["true", "category", "different"]:
+        # get the item rsa
+        corr = calculate_item_RSA(exp,
+                                  params,
+                                  summarize=False,
+                                  similarity_coefficient=similarity_coefficient,
+                                  representation_level="item",
+                                  fisher=True,
+                                  layers=None,
+                                  method="maskweight",
+                                  top_n=0.15,
+                                  reference_rep=ref_rep,
+                                  **kwargs)
+        # extract only the last encoding TRs
+        enc_TRs = slice(2 , 2 + params["timesteps_per_phase"])
+        results_dict[ref_rep] = corr[:, enc_TRs]
+    return results_dict
+
 
 
 def graph_encoding_fidelity(exp_list,
+                            params,
+                            similarity_coefficient="pearson",
+                            n_jobs=-1,
+                            **kwargs,
                             ):
-    pass
+    res_list = Parallel(n_jobs=n_jobs)(
+        delayed(calculate_encoding_fidelity)(exp=exp,
+                                    params=params,
+                                    similarity_coefficient=similarity_coefficient,
+                                    **kwargs) for exp in tqdm(exp_list)
+    )
+    res_processed_list = {}
+    for sub, res in enumerate(res_list):
+        res_processed_list.append(
+            {ref: ref_arr.mean() for ref, ref_arr in res.items()}
+        )
+    
+
 
 def calculate_proactive_interference(sub,
                                      exp,

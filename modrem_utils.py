@@ -250,6 +250,8 @@ class Modrem_Exp(object):
         combined_codes = unit_length(combined_codes)
         return item_codes, cat_codes, combined_codes
 
+    # (exp.representations.representations[representation_level][rep_name] == exp.memories.loc_memories[
+    #     exp.memories.loc_item_labels == rep_name].mean(axis=0, keepdims=True)).shape
     def create_loc_memories(self, params:dict = None):
         if params is None:
             params = self.params
@@ -274,9 +276,9 @@ class Modrem_Exp(object):
             cat_arr[:, layers_dict[layer]] = cat_layer
             combined_arr[:, layers_dict[layer]] = combined_layer
         # Save the generated codes (veridical representations) into representations object
-        representations = self.representations.save_representations(item_codes=item_arr,
-                                                                    cat_codes=cat_arr,
-                                                                    combined_codes=combined_arr,
+        representations = self.representations.save_representations(item_codes=item_arr.copy(),
+                                                                    cat_codes=cat_arr.copy(),
+                                                                    combined_codes=combined_arr.copy(),
                                                                     params=params)
         # Now generate the memories
         loc_memories = []
@@ -284,11 +286,12 @@ class Modrem_Exp(object):
         item_labels = []
         for n in range(params["num_loc_repeats"]):
             for name, code in representations["combined"].items():
+                mem_code = code.copy()
                 if "temporal" in params["memory_layers"]:
-                    code[layers_dict["temporal"]] = simulate_normalized_noise(rng=self.rng,
-                                                                              size=(1,
-                                                                                    params["vec_len"]))
-                loc_memories.append(code)
+                    mem_code[layers_dict["temporal"]] = simulate_normalized_noise(rng=self.rng,
+                                                                                  size=(1,
+                                                                                        params["vec_len"]))
+                loc_memories.append(mem_code)
                 cat_labels.append(name.rsplit("_", 1)[0])
                 item_labels.append(name)
         # save to memories object
