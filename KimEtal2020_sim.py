@@ -548,7 +548,7 @@ def calculate_item_RSA(exp,
                        fisher=True,
                        layers=None,
                        method="maskweight",
-                       reference_rep="true",
+                       reference_rep="target",
                        top_n=0.15,
                        **kwargs):
     """
@@ -582,11 +582,11 @@ def calculate_item_RSA(exp,
         # construct the name of item encoded on that trial
         item_name = f"{r.category}_{r.stim}"
         # then extract the representation
-        if reference_rep == "true":
+        if reference_rep == "target":
             rep_name = item_name
-        elif reference_rep == "category":
+        elif reference_rep == "related":
             rep_name = f"{r.category}_{np.random.choice(exp.stim_df.stim.unique())}"
-        elif reference_rep == "different":
+        elif reference_rep == "others":
             diff_cat = np.random.choice([i for i in exp.stim_df.category.unique() if i != r.category])
             rep_name = f"{diff_cat}_{np.random.choice(exp.stim_df.stim.unique())}"
         # depending on the method
@@ -733,7 +733,7 @@ def calculate_encoding_fidelity(exp,
     :return:
     """
     results_dict = {}
-    for ref_rep in ["true", "category", "different"]:
+    for ref_rep in ["target", "related", "others"]:
         # get the item rsa
         corr = calculate_item_RSA(exp,
                                   params,
@@ -765,13 +765,36 @@ def graph_encoding_fidelity(exp_list,
                                     similarity_coefficient=similarity_coefficient,
                                     **kwargs) for exp in tqdm(exp_list)
     )
-    res_processed_list = {}
+    res_processed_list = []
     for sub, res in enumerate(res_list):
         res_processed_list.append(
-            {ref: ref_arr.mean() for ref, ref_arr in res.items()}
+            {ref: ref_arr.mean() for ref, ref_arr in res.items()} | {"sub": sub}
         )
-    
+    res_df = pd.DataFrame(res_processed_list)
+    # Change to long format
+    res_df_wide = res_df.melt(id_vars=['sub'],
+                              var_name='reference',
+                              value_name="similarity")
+    # Plot
+    plt.subplots(figsize=(3, 6))
+    sns.barplot(data=res_df_wide,
+                x="reference",
+                y="similarity",
+                hue="reference",
+                palette={"target": "fuchsia", "related": "mediumvioletred", "others": "gray"},
 
+                )
+    sns.violinplot(data=res_df_wide,
+                   x="reference",
+                   y="similarity",
+                   hue="reference",
+                   palette={"target": "fuchsia", "related": "mediumvioletred", "others": "gray"},
+                   alpha=0.2,
+                   inner=None,
+                   )
+    plt.axhline(y=0, color="k")
+    plt.show()
+    return res_df_wide
 
 def calculate_proactive_interference(sub,
                                      exp,
