@@ -3,6 +3,8 @@ import pandas as pd
 from itertools import permutations
 import matplotlib.pyplot as plt
 import re
+
+from statsmodels.tools.sm_exceptions import PerfectSeparationWarning
 from tqdm import tqdm
 from joblib import Parallel, delayed
 import seaborn as sns
@@ -10,6 +12,7 @@ import seaborn as sns
 from scipy.stats import sem
 from mne.stats import permutation_cluster_1samp_test
 
+from statsmodels.tools.sm_exceptions import PerfectSeparationWarning
 from sklearn.linear_model import LogisticRegression
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.model_selection import PredefinedSplit
@@ -17,6 +20,9 @@ from sklearn.metrics import roc_auc_score
 import statsmodels.api as sm
 
 from modrem_utils import Modrem_Exp, layers_dict
+import warnings
+
+warnings.simplefilter('ignore', PerfectSeparationWarning)
 
 colors = {"maintain": "forestgreen",
           "suppress": "firebrick",
@@ -573,9 +579,6 @@ def calculate_item_RSA(exp,
     if method == "maskweight":
         mask_weight_ob = MaskWeight(exp=exp, top_n=top_n)
         trials_data_list = []
-        representation_level = "combined"
-    else:
-        representation_level = "item"
     # Obtain the encoded item for each trial
     item_reps_list = []
     for r_num, r in exp.stim_df.iterrows():
@@ -589,10 +592,12 @@ def calculate_item_RSA(exp,
         elif reference_rep == "others":
             diff_cat = np.random.choice([i for i in exp.stim_df.category.unique() if i != r.category])
             rep_name = f"{diff_cat}_{np.random.choice(exp.stim_df.stim.unique())}"
+        else:
+            raise ValueError(f"reference_rep must be in ['target', 'related', 'others'], not {reference_rep}")
         # depending on the method
         if method == "veridical":
             # in veridical, just pull the veridical representation from the object
-            item_reps_list.append(exp.representations.representations[representation_level][rep_name])
+            item_reps_list.append(exp.representations.representations["item"][rep_name])
         elif method == "maskweight":
             # in maskweight, take the average of loc representations
             rep_arr = exp.memories.loc_memories[exp.memories.loc_item_labels == rep_name].mean(axis=0, keepdims=True)
@@ -620,6 +625,7 @@ def calculate_item_RSA(exp,
         # then subselect
         item_reps_arr = item_reps_arr[:, layer_inds]
         trials_data_arr = trials_data_arr[:, :, layer_inds]
+    # Perform similarity computation
     if similarity_coefficient == "pearson":
         # reshape to flatten across layers
         item_reps_arr = item_reps_arr.reshape(item_reps_arr.shape[0], -1)
@@ -725,6 +731,7 @@ def graph_operDiff_itemRSA(exp_list,
 def calculate_encoding_fidelity(exp,
                                 params,
                                 similarity_coefficient="pearson",
+                                method="maskweight",
                                 **kwargs):
     """
     calculate the encoding fidelity for each trial
@@ -732,6 +739,8 @@ def calculate_encoding_fidelity(exp,
     :param params:
     :return:
     """
+    if method != "maskweight":
+        warnings.warn(f"encoding fidelity should be calculated with method=maskweight. Doing it with {method} is not recommended")
     results_dict = {}
     for ref_rep in ["target", "related", "others"]:
         # get the item rsa
@@ -742,7 +751,7 @@ def calculate_encoding_fidelity(exp,
                                   representation_level="item",
                                   fisher=True,
                                   layers=None,
-                                  method="maskweight",
+                                  method=method,
                                   top_n=0.15,
                                   reference_rep=ref_rep,
                                   **kwargs)

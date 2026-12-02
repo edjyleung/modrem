@@ -6,7 +6,6 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-
 # %%
 mem_params = {  # Experiment design
     "num_loc_items": 540,
@@ -21,7 +20,7 @@ mem_params = {  # Experiment design
     # Model design
     "vec_len": 50,
     "representation_layers": ["visual", "verbal"],
-    "memory_layers": ["visual", "verbal", "temporal"],# ],
+    "memory_layers": ["visual", "verbal", "temporal"],  # ],
     "clf_layers": ["visual"],
     "ic_ratio": 1,  # item vs category ratio
     "em_ratio": 0.6,  # external vs memory ratio
@@ -100,12 +99,11 @@ for _ in range(3):
                              title=title,
                              )
 
-
-#
-# #%%
-# mem_params["em_temporal_ratio"] = 32
-# for i in 2 ** np.arange(2, 6):
-#     mem_params["em_temporal_ratio"] = i
+    #
+    # #%%
+    # mem_params["em_temporal_ratio"] = 32
+    # for i in 2 ** np.arange(2, 6):
+    #     mem_params["em_temporal_ratio"] = i
     exp_list = ke.simulate_full_experiment(params=mem_params,
                                            n_participants=30,
                                            n_jobs=10)
@@ -402,10 +400,19 @@ ke.graph_proactive_interference(exp_list=exp_list,
 #                                        support_layer="visual",
 #                                        tau=40)
 
-for i in range(3):
+# for i in range(3):
+for top_n in np.linspace(0.05, 0.55, 3):
     exp_list = ke.simulate_full_experiment(params=mem_params,
                                            n_participants=30,
-                                           n_jobs=10)
+                                           n_jobs=-1)
+
+    # ke.graph_encoding_fidelity(exp_list=exp_list,
+    #                            params=mem_params,
+    #                            similarity_coefficient="pearson",
+    #                            method="veridical",
+    #                            n_jobs=-1,
+    #                            )
+
     # Graph 5b: WM Operation impact on encoding fidelity
     ke.graph_proactive_interference(exp_list=exp_list,
                                     params=mem_params,
@@ -416,8 +423,9 @@ for i in range(3):
                                     timepoints="all",
                                     n_jobs=-1,
                                     plot_delta=True,
-                                    method = "maskweight",
-                                    top_n = 0.15,
+                                    method="maskweight",
+                                    reference_rep="target",
+                                    top_n=top_n,
                                     )
     #
     # for layer in ["visual", "all"]:
