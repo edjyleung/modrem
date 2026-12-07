@@ -95,10 +95,10 @@ for _ in range(3):
     title = f"icratio{0.5} em_temp_ratio:{mem_params["em_temporal_ratio"]} beta_temp:{mem_params["beta_temporal"]}"
     exp = ke.simulate_participant(params=mem_params,
                                   diagnostic=False)
-    #
-    # exp.plot_all_context_rsa(plot_previous=True,
-    #                          title=title,
-    #                          )
+
+    exp.plot_all_context_rsa(plot_previous=True,
+                             title=title,
+                             )
 
 
 ####################################################################################################################
@@ -124,7 +124,6 @@ for i, j in vals:
                                              shift_delay=4.6,
                                              title=title,
                                              )
-
     # Graph 4b[ii]: Trajectory for removal of an item from WM (Item)
     results_dict = ke.graph_operDiff_itemRSA(exp_list=exp_list,
                                              params=mem_params,
@@ -150,6 +149,7 @@ for i, j in vals:
     #                                 n_jobs=10,
     #                                 plot_delta=True,
     #                                 )
+
     # ke.graph_operDiff_itemRSA(exp_list=exp_list,
     #                           params=mem_params,
     #                           fisher=True,
@@ -415,7 +415,7 @@ ke.graph_proactive_interference(exp_list=exp_list,
                                 timepoints="all",
                                 n_jobs=10,
                                 method="maskweight",
-                                top_n=1,
+                                top_n=0.15,
                                 )
 # # Memory test
 # beh_results = ke.summarize_memory_test(exp_list=exp_list,
@@ -423,10 +423,19 @@ ke.graph_proactive_interference(exp_list=exp_list,
 #                                        support_layer="visual",
 #                                        tau=40)
 
-for i in range(3):
+# for i in range(3):
+for top_n in np.linspace(0.05, 0.55, 3):
     exp_list = ke.simulate_full_experiment(params=mem_params,
                                            n_participants=30,
-                                           n_jobs=10)
+                                           n_jobs=-1)
+
+    # ke.graph_encoding_fidelity(exp_list=exp_list,
+    #                            params=mem_params,
+    #                            similarity_coefficient="pearson",
+    #                            method="veridical",
+    #                            n_jobs=-1,
+    #                            )
+
     # Graph 5b: WM Operation impact on encoding fidelity
     ke.graph_proactive_interference(exp_list=exp_list,
                                     params=mem_params,
@@ -437,8 +446,9 @@ for i in range(3):
                                     timepoints="all",
                                     n_jobs=-1,
                                     plot_delta=True,
-                                    method = "maskweight",
-                                    top_n = 0.15,
+                                    method="maskweight",
+                                    reference_rep="target",
+                                    top_n=top_n,
                                     )
     #
     # for layer in ["visual", "all"]:
