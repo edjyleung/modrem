@@ -7,6 +7,7 @@ from tqdm import tqdm
 from joblib import Parallel, delayed
 import seaborn as sns
 
+from collections import defaultdict
 from scipy.stats import sem
 from mne.stats import permutation_cluster_1samp_test
 
@@ -247,6 +248,8 @@ def timecourse_cat_decoding(exp_list,
                             params,
                             n_jobs=-1,
                             title=None,
+                            legend=True,
+                            savefig=None,
                             **kwargs,
                             ):
     """
@@ -280,7 +283,8 @@ def timecourse_cat_decoding(exp_list,
     for o, oper in enumerate(operations):
         plt.plot(x, y_mean[:, o], label=oper, color=colors[oper])
         plt.fill_between(x, y_mean[:, o] + y_se[:, o], y_mean[:, o] - y_se[:, o], color=colors[oper], alpha=0.2)
-    plt.legend(loc="upper right")
+    if legend:
+        plt.legend(loc="upper right")
     plt.axvline(params["timesteps_per_phase"] + 2, color="k", linestyle="--")
     plt.axvline(int(params["timesteps_per_phase"] * 2) + 2, color="k", linestyle="--", label="fixation_start")
     pattern = "|".join(map(re.escape, ["ual", "bal", "{", "}", ":", "'", " "]))
@@ -368,7 +372,6 @@ def graph_operDiff_catDecode(exp_list,
     plt.ylabel("classifier evidence\n(removal - maintain)")
     plt.show()
     return None
-
 
 
 class MaskWeight(object):
@@ -517,9 +520,9 @@ class MaskWeight(object):
         return self.item_weights_dict["item_weights"][item]
 
     def apply_maskweight(self,
-                    item_name,
-                    representation_arr,
-                    ):
+                         item_name,
+                         representation_arr,
+                         ):
         """
         apply the category mask and item weighting
         :param item_name: the name of the item representation in question
@@ -541,28 +544,16 @@ class MaskWeight(object):
         return weighted_representation
 
 
-def calculate_item_RSA(exp,
-                       params,
-                       summarize,
-                       similarity_coefficient="pearson",
-                       fisher=True,
-                       layers=None,
-                       method="maskweight",
-                       reference_rep="target",
-                       top_n=0.15,
-                       **kwargs):
+def extract_trial_representation(exp,
+                                 params,
+                                 method,
+                                 reference_rep="target",
+                                 top_n=0.15,
+                                 **kwargs,
+                                 ):
     """
-    Calculate item RSA for each trial based on the veridical/maskweight method
-    :param representation_level: allows control for which representation (combined, item) to compare with
-    :param exp:
-    :param similarity_coefficient:
-    :param fisher: (bool) whether to return the bound similarity or unbound scores
-    :param method: ["veridical", "maskweight"]
-    :param layers: which layers to compute similarity
-    :param kwargs:
-    :return: returns the similarity score array in dimensions (n_trials, n_timepoints)
+    :return: item_representations, trial_data
     """
-    print(f"calculating item RSA with method={method} and top_n={top_n}")
     ## Start by grabbing the memory representations for each trial
     # Obtain trials data
     if params["hrf"]:
@@ -609,7 +600,62 @@ def calculate_item_RSA(exp,
             raise ValueError("method must be veridical or maskweight")
     item_reps_arr = np.array(item_reps_list).squeeze()
     trials_data_arr = np.array(trials_data_list) if method == "maskweight" else trials_data_arr
+    return {"item_representation": item_reps_arr, "trial_data": trials_data_arr}
 
+
+def calc_similarity(arr1,
+                    arr2,
+                    similarity_coefficient="pearson",
+                    fisher=True):
+    if similarity_coefficient == "pearson":
+        # mean-center
+        arr1 = arr1 - arr1.mean(axis=-1, keepdims=True)
+        arr2 = arr2 - arr2.mean(axis=-1, keepdims=True)
+        # Normalize each vector
+        arr1 = arr1 / np.linalg.norm(arr1, axis=-1, keepdims=True)
+        arr2 = arr2 / np.linalg.norm(arr2, axis=-1, keepdims=True)
+        # perform correlation
+        corr = np.einsum("it,ijt->ij", arr1, arr2)
+    elif similarity_coefficient == "cosine":
+        # Dot the two arrays to obtain representational similarity for each layer
+        layered_similarity = np.einsum("ijab,iab->ija", arr1, arr2)
+        # Then average across layers
+        corr = layered_similarity.mean(axis=-1)
+    if fisher:
+        corr = np.arctanh(corr)
+    return corr
+
+
+def calculate_item_RSA(exp,
+                       params,
+                       summarize,
+                       similarity_coefficient="pearson",
+                       fisher=True,
+                       layers=None,
+                       method="maskweight",
+                       reference_rep="target",
+                       top_n=0.15,
+                       **kwargs):
+    """
+    Calculate item RSA for each trial based on the veridical/maskweight method
+    :param representation_level: allows control for which representation (combined, item) to compare with
+    :param exp:
+    :param similarity_coefficient:
+    :param fisher: (bool) whether to return the bound similarity or unbound scores
+    :param method: ["veridical", "maskweight"]
+    :param layers: which layers to compute similarity
+    :param kwargs:
+    :return: returns the similarity score array in dimensions (n_trials, n_timepoints)
+    """
+    print(f"calculating item RSA with method={method} and top_n={top_n}")
+    # Grab the representations for each trial and the item templates
+    representations_dict = extract_trial_representation(exp=exp,
+                                                        params=params,
+                                                        method=method,
+                                                        reference_rep=reference_rep,
+                                                        top_n=top_n,
+                                                        **kwargs)
+    item_reps_arr, trials_data_arr = representations_dict["item_representation"], representations_dict["trial_data"]
     # Convert layers to list if it is a str
     if type(layers) is str:
         layers = [layers]
@@ -620,25 +666,15 @@ def calculate_item_RSA(exp,
         # then subselect
         item_reps_arr = item_reps_arr[:, layer_inds]
         trials_data_arr = trials_data_arr[:, :, layer_inds]
+    # run similarity
     if similarity_coefficient == "pearson":
         # reshape to flatten across layers
         item_reps_arr = item_reps_arr.reshape(item_reps_arr.shape[0], -1)
         trials_data_arr = trials_data_arr.reshape(trials_data_arr.shape[0], trials_data_arr.shape[1], -1)
-        # mean-center
-        item_reps_arr = item_reps_arr - item_reps_arr.mean(axis=-1, keepdims=True)
-        trials_data_arr = trials_data_arr - trials_data_arr.mean(axis=-1, keepdims=True)
-        # Normalize each vector
-        item_reps_arr = item_reps_arr / np.linalg.norm(item_reps_arr, axis=-1, keepdims=True)
-        trials_data_arr = trials_data_arr / np.linalg.norm(trials_data_arr, axis=-1, keepdims=True)
-        # perform correlation
-        corr = np.einsum("it,ijt->ij", item_reps_arr, trials_data_arr)
-    elif similarity_coefficient == "cosine":
-        # Dot the two arrays to obtain representational similarity for each layer
-        layered_similarity = np.einsum("ijab,iab->ija", trials_data_arr, item_reps_arr)
-        # Then average across layers
-        corr = layered_similarity.mean(axis=-1)
-    if fisher:
-        corr = np.arctanh(corr)
+    corr = calc_similarity(item_reps_arr,
+                           trials_data_arr,
+                           similarity_coefficient=similarity_coefficient,
+                           fisher=fisher, )
     # return summary or raw corr
     if summarize:
         results_dict = {}
@@ -713,13 +749,14 @@ def graph_operDiff_itemRSA(exp_list,
                         label=oper,
                         color=colors[oper])
         # plot the significance
-        ax.plot(sigs, [0.03 + 0.01 * i] * len(sigs), color=colors[oper], linewidth=4)
+        yrange = np.abs(ylim)[0] + np.abs(ylim)[-1]
+        ax.plot(sigs, [(ylim[-1] - yrange * 0.15) + (yrange * 0.1 / (len(results_dict) - 1)) * i] * len(sigs), color=colors[oper], linewidth=4)
     plt.axvline(params["timesteps_per_phase"] + 1, color="k", alpha=0.5, linestyle="--")
     plt.axvline(params["timesteps_per_phase"] * 2 + 1, color="k", alpha=0.5, linestyle="--")
     plt.ylabel("RSA\n(removal - maintain)")
-    plt.title("Trajectory for removal of an item [item]")
+    plt.title(f"Trajectory for removal of an item [item] method={method}")
     plt.show()
-    return None
+    return results_dict
 
 
 def calculate_encoding_fidelity(exp,
@@ -747,10 +784,9 @@ def calculate_encoding_fidelity(exp,
                                   reference_rep=ref_rep,
                                   **kwargs)
         # extract only the last encoding TRs
-        enc_TRs = slice(2 , 2 + params["timesteps_per_phase"])
+        enc_TRs = slice(2, 2 + params["timesteps_per_phase"])
         results_dict[ref_rep] = corr[:, enc_TRs]
     return results_dict
-
 
 
 def graph_encoding_fidelity(exp_list,
@@ -761,9 +797,9 @@ def graph_encoding_fidelity(exp_list,
                             ):
     res_list = Parallel(n_jobs=n_jobs)(
         delayed(calculate_encoding_fidelity)(exp=exp,
-                                    params=params,
-                                    similarity_coefficient=similarity_coefficient,
-                                    **kwargs) for exp in tqdm(exp_list)
+                                             params=params,
+                                             similarity_coefficient=similarity_coefficient,
+                                             **kwargs) for exp in tqdm(exp_list)
     )
     res_processed_list = []
     for sub, res in enumerate(res_list):
@@ -796,6 +832,7 @@ def graph_encoding_fidelity(exp_list,
     plt.show()
     return res_df_wide
 
+
 def calculate_proactive_interference(sub,
                                      exp,
                                      params,
@@ -803,6 +840,7 @@ def calculate_proactive_interference(sub,
                                      timepoints="all",
                                      similarity_coefficient="pearson",
                                      hrf=False,
+
                                      **kwargs):
     """
     Calculates the encoding fidelity of an item on the n+1 trial following encoding category and operation on trial n
@@ -831,6 +869,7 @@ def calculate_proactive_interference(sub,
     diff_inds = np.where(curr_cats != next_cats)[0] + 1
     # initiate storage
     df = pd.DataFrame()
+    results_dict = defaultdict(list)
     # Index and average across trials within operation
     for oper in params["operations"]:
         # subselect the trial indices, again indexing on n+1
@@ -843,7 +882,10 @@ def calculate_proactive_interference(sub,
             rep_diff_inds = np.where(rep_curr_cats != next_cats)[0] + 1
             diff_oper_inds = np.intersect1d(diff_oper_inds, rep_diff_inds)
         timepoints = params["timesteps_per_phase"] if timepoints == "all" else timepoints
-        # calculate RSA value for last timepoint in the encoding period
+        # Save the raw traces to results_dict
+        results_dict[f"{oper}_same"].append(corr[same_oper_inds, params["iti"]: params["iti"] + timepoints])
+        results_dict[f"{oper}_diff"].append(corr[diff_oper_inds, params["iti"]: params["iti"] + timepoints])
+        # calculate RSA value for timepoints in the encoding period
         s_df = pd.DataFrame({"participant": sub,
                              "operation": oper,
                              "similarity": corr[same_oper_inds, params["iti"]: params["iti"] + timepoints].mean(
@@ -860,7 +902,7 @@ def calculate_proactive_interference(sub,
                             )
         df = pd.concat([df, s_df, d_df], ignore_index=True)
 
-    return df
+    return {"summary": df, "time-resolved": results_dict}
 
 
 def graph_proactive_interference(exp_list,
@@ -882,7 +924,7 @@ def graph_proactive_interference(exp_list,
     :return:
     """
     # parallelize item rsa calculation
-    results_list = Parallel(n_jobs=n_jobs)(
+    results_dict_list = Parallel(n_jobs=n_jobs)(
         delayed(calculate_proactive_interference)(
             sub=sub,
             exp=exp,
@@ -892,7 +934,7 @@ def graph_proactive_interference(exp_list,
             hrf=hrf,
             **kwargs) for sub, exp in enumerate(tqdm(exp_list))
     )
-
+    results_list = [r["df"] for r in results_dict_list]
     raw_df = pd.concat(results_list, ignore_index=True)
     # balance the number of values to be aggregated
     if balance:
@@ -942,7 +984,84 @@ def graph_proactive_interference(exp_list,
                     errorbar="se",
                     )
     plt.show()
-    return None
+    return [r["time-resolved"] for r in results_dict_list]
+
+
+def calc_prev_trial_similarity(exp,
+                               params,
+                               method="maskweight",
+                               top_n=0.15,
+                               layers=None,
+                               fisher=True,
+                               similarity_coefficient="pearson",
+                               summarize=True,
+                               **kwargs,
+                               ):
+    print(f"calculating item RSA with method={method} and top_n={top_n}")
+    # Grab the representations for each trial and the item templates
+    representations_dict = calculate_item_RSA(exp=exp,
+                                              params=params,
+                                              method=method,
+                                              reference_rep="target",
+                                              top_n=top_n,
+                                              **kwargs)
+    item_reps_arr, trials_data_arr = representations_dict["item_representation"], representations_dict["trial_data"]
+    # Convert layers to list if it is a str
+    if type(layers) is str:
+        layers = [layers]
+    # Subselect layers if necessary
+    if layers:
+        # find the indices
+        layer_inds = [layers_dict[l] for l in layers]
+        # then subselect
+        item_reps_arr = item_reps_arr[:, layer_inds]
+        trials_data_arr = trials_data_arr[:, :, layer_inds]
+    # run similarity
+    if similarity_coefficient == "pearson":
+        # reshape to flatten across layers
+        item_reps_arr = item_reps_arr.reshape(item_reps_arr.shape[0], -1)
+        trials_data_arr = trials_data_arr.reshape(trials_data_arr.shape[0], trials_data_arr.shape[1], -1)
+    corr = calc_similarity(item_reps_arr,
+                           trials_data_arr,
+                           similarity_coefficient=similarity_coefficient,
+                           fisher=fisher, )
+    # return summary or raw corr
+    if summarize:
+        results_dict = {}
+        # Index and average across trials within operation
+        for oper in params["operations"]:
+            # subselect the trial indices
+            oper_inds = np.where(exp.stim_df.operation == oper)[0]
+            results_dict[oper] = corr[oper_inds].mean(axis=0)
+        return results_dict
+    else:
+        return corr
+
+
+def graph_prev_trial_similarity(exp_list,
+                                params,
+                                n_jobs,
+                                top_n=0.15,
+                                layers=None,
+                                **kwargs
+                                ):
+    """
+
+    :param exp_list:
+    :return:
+    """
+    res_list = Parallel(n_jobs=n_jobs)(
+        delayed(calc_prev_trial_similarity)(exp,
+                                            params,
+                                            method="maskweight",
+                                            top_n=top_n,
+                                            layers=layers,
+                                            fisher=True,
+                                            similarity_coefficient="pearson",
+                                            summarize=True,
+                                            **kwargs,
+                                            )
+        for sub, exp in tqdm(enumerate(exp_list)))
 
     #
     # exp_list = simulate_full_experiment(params=mem_params,

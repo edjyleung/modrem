@@ -26,7 +26,7 @@ mem_params = {  # Experiment design
     "ic_ratio": 1,  # item vs category ratio
     "em_ratio": 0.6,  # external vs memory ratio
     "em_temporal_ratio": 1,
-    "beta": 0.75,
+    "beta": 0.55,
     "beta_temporal": 0.1,
     "tau_style": "exp",
     "tau": 8,
@@ -95,20 +95,26 @@ for _ in range(3):
     title = f"icratio{0.5} em_temp_ratio:{mem_params["em_temporal_ratio"]} beta_temp:{mem_params["beta_temporal"]}"
     exp = ke.simulate_participant(params=mem_params,
                                   diagnostic=False)
+    #
+    # exp.plot_all_context_rsa(plot_previous=True,
+    #                          title=title,
+    #                          )
 
-    exp.plot_all_context_rsa(plot_previous=True,
-                             title=title,
-                             )
 
-
-#
-# #%%
+####################################################################################################################
+####################################################################################################################
+#%%
 # mem_params["em_temporal_ratio"] = 32
+vals = [(i, j) for i in np.linspace(0.2, 0.9, 3) for j in np.linspace(0.2, 0.9, 3)]
 # for i in 2 ** np.arange(2, 6):
-#     mem_params["em_temporal_ratio"] = i
+for i, j in vals:
+    mem_params["em_ratio"] = i
+    mem_params["beta"] = j
+    title = f"em_ratio:{i} beta:{j}"
     exp_list = ke.simulate_full_experiment(params=mem_params,
                                            n_participants=30,
                                            n_jobs=10)
+
     # # Graph 4a: Timecourse for neural decoding of a WM item
     results_arr = ke.timecourse_cat_decoding(exp_list=exp_list,
                                              params=mem_params,
@@ -118,17 +124,32 @@ for _ in range(3):
                                              shift_delay=4.6,
                                              title=title,
                                              )
-    # Graph 5b: WM Operation impact on encoding fidelity
-    ke.graph_proactive_interference(exp_list=exp_list,
-                                    params=mem_params,
-                                    fisher=True,
-                                    balance=True,
-                                    layers="visual",
-                                    exclude_rep_sameCat=True,
-                                    timepoints="all",
-                                    n_jobs=10,
-                                    plot_delta=True,
-                                    )
+
+    # Graph 4b[ii]: Trajectory for removal of an item from WM (Item)
+    results_dict = ke.graph_operDiff_itemRSA(exp_list=exp_list,
+                                             params=mem_params,
+                                             fisher=True,
+                                             layers="visual",
+                                             shifted=True,
+                                             oversampling=20,
+                                             tr=0.6,
+                                             shift_delay=4.6,
+                                             ylim=(-0.53, 0.1),
+                                             method="maskweight",
+                                             top_n=0.5,
+                                             )
+
+    # # Graph 5b: WM Operation impact on encoding fidelity
+    # ke.graph_proactive_interference(exp_list=exp_list,
+    #                                 params=mem_params,
+    #                                 fisher=True,
+    #                                 balance=True,
+    #                                 layers="visual",
+    #                                 exclude_rep_sameCat=True,
+    #                                 timepoints="all",
+    #                                 n_jobs=10,
+    #                                 plot_delta=True,
+    #                                 )
     # ke.graph_operDiff_itemRSA(exp_list=exp_list,
     #                           params=mem_params,
     #                           fisher=True,
@@ -369,21 +390,21 @@ ke.graph_operDiff_catDecode(exp_list=exp_list,
                             oversampling=20,
                             tr=0.6,
                             shift_delay=4.6,
-                            ylim=(-0.7, 0.15)
+                            ylim=(-0.9, 0.15)
                             )
 # Graph 4b[ii]: Trajectory for removal of an item from WM (Item)
-ke.graph_operDiff_itemRSA(exp_list=exp_list,
-                          params=mem_params,
-                          fisher=True,
-                          layers="visual",
-                          shifted=True,
-                          oversampling=20,
-                          tr=0.6,
-                          shift_delay=4.6,
-                          ylim=(-0.53, 0.1),
-                          method="maskweight",
-                          top_n=0.15,
-                          )
+results_dict = ke.graph_operDiff_itemRSA(exp_list=exp_list,
+                                         params=mem_params,
+                                         fisher=True,
+                                         layers="visual",
+                                         shifted=True,
+                                         oversampling=20,
+                                         tr=0.6,
+                                         shift_delay=4.6,
+                                         ylim=(-0.53, 0.1),
+                                         method="veridical",
+                                         top_n=0.5,
+                                         )
 # Graph 5b: WM Operation impact on encoding fidelity
 ke.graph_proactive_interference(exp_list=exp_list,
                                 params=mem_params,
@@ -394,7 +415,7 @@ ke.graph_proactive_interference(exp_list=exp_list,
                                 timepoints="all",
                                 n_jobs=10,
                                 method="maskweight",
-                                top_n=0.15,
+                                top_n=1,
                                 )
 # # Memory test
 # beh_results = ke.summarize_memory_test(exp_list=exp_list,
