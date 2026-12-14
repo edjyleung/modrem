@@ -760,6 +760,10 @@ def graph_operDiff_itemRSA(exp_list,
     plt.axvline(params["timesteps_per_phase"] + 1, color="k", alpha=0.5, linestyle="--")
     plt.axvline(params["timesteps_per_phase"] * 2 + 1, color="k", alpha=0.5, linestyle="--")
     plt.ylabel("RSA\n(removal - maintain)")
+    if "method" in kwargs:
+        method = kwargs["method"]
+    else:
+        method = "maskweight"
     plt.title(f"Trajectory for removal of an item [item] method={method}")
     plt.show()
     return results_dict
@@ -1008,7 +1012,7 @@ def calc_prev_trial_similarity(exp,
                                ):
     print(f"calculating item RSA with method={method} and top_n={top_n}")
     # Grab the representations for each trial and the item templates
-    representations_dict = calculate_item_RSA(exp=exp,
+    representations_dict = extract_trial_representation(exp=exp,
                                               params=params,
                                               method=method,
                                               reference_rep="target",
@@ -1071,8 +1075,49 @@ def graph_prev_trial_similarity(exp_list,
                                             **kwargs,
                                             )
         for sub, exp in tqdm(enumerate(exp_list)))
+    # convert list to dictionary
+    results_dict = defaultdict(list)
+    for res in res_list:
+        for k, val in res.items():
+            results_dict[k].append(val)
 
-    #
+    ## Now graph each individual line and run stats
+    # Plot
+    fig, ax = plt.subplots(figsize=(10, 4))
+    # ylim = ylim or (-0.065, 0.045)
+    # ax.set_ylim(ylim)
+    # ax.axhspan(ylim[0], 0, alpha=0.15, color="gray")
+    for i, (oper, results) in enumerate(results_dict.items()):
+        # if oper == "maintain":
+        #     continue
+        results = np.array(results)
+        # subtract maintain from vals
+        # results -= np.asarray(results_dict["maintain"])
+        # Test significance
+        # pvals, sigs = permtest_1d(results, tail=-1)
+        # find the mean and standard error
+        res_mean = results.mean(axis=0)
+        res_sem = sem(results, axis=0)
+        # plot
+        ax.fill_between(np.arange(results.shape[-1]),
+                        res_mean - res_sem,
+                        res_mean + res_sem,
+                        label=oper,
+                        color=colors[oper])
+        # # plot the significance
+        # yrange = np.abs(ylim)[0] + np.abs(ylim)[-1]
+        # ax.plot(sigs, [(ylim[-1] - yrange * 0.15) + (yrange * 0.1 / (len(results_dict) - 1)) * i] * len(sigs), color=colors[oper], linewidth=4)
+    # plt.axvline(params["timesteps_per_phase"] + 1, color="k", alpha=0.5, linestyle="--")
+    # plt.axvline(params["timesteps_per_phase"] * 2 + 1, color="k", alpha=0.5, linestyle="--")
+    plt.ylabel("RSA\n(removal - maintain)")
+    if "method" in kwargs:
+        method = kwargs["method"]
+    else:
+        method = "maskweight"
+    plt.title(f"Reinstatement of prev trial [item] method={method}")
+    plt.show()
+
+
     # exp_list = simulate_full_experiment(params=mem_params,
     #                                     n_participants=20,
     #                                     n_jobs=10)

@@ -105,12 +105,13 @@ for _ in range(3):
 ####################################################################################################################
 #%%
 # mem_params["em_temporal_ratio"] = 32
-vals = [(i, j) for i in np.linspace(0.2, 0.9, 3) for j in np.linspace(0.2, 0.9, 3)]
+
+vals = [(i, j) for i in np.linspace(0.7, 0.9, 3) for j in np.linspace(0.3, 0.7, 3)]
+
 # for i in 2 ** np.arange(2, 6):
-for i, j in vals:
-    mem_params["em_ratio"] = i
-    mem_params["beta"] = j
-    title = f"em_ratio:{i} beta:{j}"
+for i in np.linspace(0.1, 0.9, 5):
+    title = f"em_ratio: 0.7 beta: 0.5 beta_temp:{i}"
+    mem_params["beta_temporal"] = 0.1
     exp_list = ke.simulate_full_experiment(params=mem_params,
                                            n_participants=30,
                                            n_jobs=10)
@@ -123,6 +124,7 @@ for i, j in vals:
                                              tr=0.6,
                                              shift_delay=4.6,
                                              title=title,
+                                             legend=False,
                                              )
     # Graph 4b[ii]: Trajectory for removal of an item from WM (Item)
     results_dict = ke.graph_operDiff_itemRSA(exp_list=exp_list,
@@ -133,10 +135,25 @@ for i, j in vals:
                                              oversampling=20,
                                              tr=0.6,
                                              shift_delay=4.6,
-                                             ylim=(-0.53, 0.1),
+                                             ylim=(-2, 0.3),
                                              method="maskweight",
-                                             top_n=0.5,
+                                             top_n=0.15,
                                              )
+
+    prevtrial_results_dict = ke.calc_prev_trial_similarity(exp)
+
+    res_list = Parallel(n_jobs=n_jobs)(
+        delayed(calc_prev_trial_similarity)(exp,
+                                            params,
+                                            method="maskweight",
+                                            top_n=top_n,
+                                            layers=layers,
+                                            fisher=True,
+                                            similarity_coefficient="pearson",
+                                            summarize=True,
+                                            **kwargs,
+                                            )
+    for sub, exp in tqdm(enumerate(exp_list)))
 
     # # Graph 5b: WM Operation impact on encoding fidelity
     # ke.graph_proactive_interference(exp_list=exp_list,
