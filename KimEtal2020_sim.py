@@ -846,6 +846,9 @@ def graph_encoding_fidelity(exp_list,
     return res_df_wide
 
 
+def balance_samediff():
+    pass
+
 def calculate_proactive_interference(sub,
                                      exp,
                                      params,
@@ -853,14 +856,13 @@ def calculate_proactive_interference(sub,
                                      timepoints="all",
                                      similarity_coefficient="pearson",
                                      hrf=False,
-
                                      **kwargs):
     """
     Calculates the encoding fidelity of an item on the n+1 trial following encoding category and operation on trial n
     :param sub: saved into participant column
     :param exp: Modrem_Exp object containing completed experiment
     :param params: dictionary containing all parameters of experiment
-    :param exclude_rep_sameCat:
+    :param exclude_rep_sameCat: exclude trials where the replaced category was the same
     :param timepoints: timepoints after ITI to average over
     :param similarity_coefficient: how similarity is measured: defined in calculate_item_RSA function
     :param kwargs:
@@ -925,11 +927,14 @@ def graph_proactive_interference(exp_list,
                                  hrf=False,
                                  exclude_rep_sameCat=True,
                                  timepoints="all",
+                                 similarity_coefficient='pearson',
                                  n_jobs=-1,
                                  **kwargs):
     """
     Graph 4b[i]: Trajectory for removal of an item [category]
     :param plot_delta:
+    :param balance: Balance the trials going into each unique condition
+    :param hrf: apply the hrf function to the calculation
     :param exp_list:
     :param params:
     :param kwargs: **Passed to calculate_item_RSA: fisher default=True (perform fisher Z transform on output),
@@ -944,10 +949,11 @@ def graph_proactive_interference(exp_list,
             params=params,
             exclude_rep_sameCat=exclude_rep_sameCat,
             timepoints=timepoints,
+            similarity_coefficient=similarity_coefficient,
             hrf=hrf,
             **kwargs) for sub, exp in enumerate(tqdm(exp_list))
     )
-    results_list = [r["df"] for r in results_dict_list]
+    results_list = [r["summary"] for r in results_dict_list]
     raw_df = pd.concat(results_list, ignore_index=True)
     # balance the number of values to be aggregated
     if balance:

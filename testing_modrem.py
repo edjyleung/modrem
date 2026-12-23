@@ -96,6 +96,14 @@ for _ in range(3):
     exp = ke.simulate_participant(params=mem_params,
                                   diagnostic=False)
 
+    results_dict = ke.calc_prev_trial_similarity(exp=exp,
+                                                 params=mem_params,
+                                                 method="maskweight",
+                                                 summarize=True,
+                                                 )
+
+
+
     exp.plot_all_context_rsa(plot_previous=True,
                              title=title,
                              )
@@ -142,18 +150,18 @@ for i in np.linspace(0.1, 0.9, 5):
 
     prevtrial_results_dict = ke.calc_prev_trial_similarity(exp)
 
-    res_list = Parallel(n_jobs=n_jobs)(
-        delayed(calc_prev_trial_similarity)(exp,
-                                            params,
-                                            method="maskweight",
-                                            top_n=top_n,
-                                            layers=layers,
-                                            fisher=True,
-                                            similarity_coefficient="pearson",
-                                            summarize=True,
-                                            **kwargs,
-                                            )
-    for sub, exp in tqdm(enumerate(exp_list)))
+    # res_list = Parallel(n_jobs=n_jobs)(
+    #     delayed(calc_prev_trial_similarity)(exp,
+    #                                         params,
+    #                                         method="maskweight",
+    #                                         top_n=top_n,
+    #                                         layers=layers,
+    #                                         fisher=True,
+    #                                         similarity_coefficient="pearson",
+    #                                         summarize=True,
+    #                                         **kwargs,
+    #                                         )
+    # for sub, exp in tqdm(enumerate(exp_list)))
 
     # # Graph 5b: WM Operation impact on encoding fidelity
     # ke.graph_proactive_interference(exp_list=exp_list,
@@ -433,6 +441,8 @@ ke.graph_proactive_interference(exp_list=exp_list,
                                 n_jobs=10,
                                 method="maskweight",
                                 top_n=0.15,
+                                balance=True,
+                                plot_delta=False,
                                 )
 # # Memory test
 # beh_results = ke.summarize_memory_test(exp_list=exp_list,
